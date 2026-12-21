@@ -1,0 +1,37 @@
+name: Verify regression
+on:
+  push:
+    branches: [verify-stop-merge-poll-on-cancellation]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Reproduce on upstream
+        run: |
+          git restore --source=224119a12ba7573f0b763b152930316e717d6e04 -- bulldozer/merge.go
+          if go test -race -run '^TestMergePRStopsPollingAtDeadline$' ./bulldozer > /tmp/before.log 2>&1; then exit 1; fi
+          tail -60 /tmp/before.log
+          grep -F -- '--- FAIL: TestMergePRStopsPollingAtDeadline' /tmp/before.log
+          git restore --source=HEAD -- bulldozer/merge.go
+      - name: Test the fix
+        run: |
+          go test -race -run '^TestMergePRStopsPollingAtDeadline$' ./bulldozer
+      - name: Run project tests
+        run: |
+          go test -race -count=100 -run '^TestMergePRStopsPollingAtDeadline$' ./bulldozer
+          go test ./...
+          go test -race ./...
+          go vet ./...
+          test -z "$(gofmt -l bulldozer/merge.go bulldozer/merge_test.go)"
+
