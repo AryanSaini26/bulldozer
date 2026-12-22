@@ -1,0 +1,36 @@
+name: Regression tests
+on:
+  push:
+    branches: [test-cancel-shared-page-wait]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Reproduce on upstream
+        run: |
+          git restore --source=224119a12ba7573f0b763b152930316e717d6e04 -- pull/pull_requests.go
+          if go test -run '^TestOpenPageSharingCancellation$' ./pull > /tmp/before.log 2>&1; then echo "Already passes on upstream"; exit 1; fi
+          tail -55 /tmp/before.log
+          grep -F -- '--- FAIL: TestOpenPageSharingCancellation' /tmp/before.log
+          git restore --source=HEAD -- pull/pull_requests.go
+      - name: Test the change
+        run: |
+          go test -run '^TestOpenPageSharingCancellation$' ./pull
+      - name: Verify project
+        run: |
+          git diff --check 224119a12ba7573f0b763b152930316e717d6e04 HEAD -- pull/pull_requests.go pull/pull_requests_test.go
+          test -z "$(gofmt -l pull/pull_requests{,_test}.go)"
+          go test -race -count=50 -run '^TestOpenPageSharing' ./pull
+          go test -race ./...
+          go vet ./...
